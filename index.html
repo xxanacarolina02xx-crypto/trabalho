@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Filtro de importações</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1b1f24;--muted:#6b7280;--line:#e3e6ea;--ok:#15803d;--okbg:#e8f6ec;--btn:#1d4ed8;--btntext:#fff;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111418;--card:#1a1f26;--text:#e8eaed;--muted:#9aa3ad;--line:#2a313a;--ok:#4ade80;--okbg:#14301e;--btn:#3b82f6;--btntext:#fff}}
+:root[data-theme="dark"]{--bg:#111418;--card:#1a1f26;--text:#e8eaed;--muted:#9aa3ad;--line:#2a313a;--ok:#4ade80;--okbg:#14301e;--btn:#3b82f6;--btntext:#fff}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+main{max-width:720px;margin:0 auto;padding:16px}
+h1{font-size:1.25rem;margin:8px 0 12px}
+textarea{width:100%;height:180px;resize:vertical;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text);font:inherit;font-size:.9rem}
+.row{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}
+button{border:1px solid var(--line);background:var(--card);color:var(--text);padding:10px 14px;border-radius:10px;font:inherit;cursor:pointer}
+button.primary{background:var(--btn);color:var(--btntext);border-color:var(--btn)}
+.total{background:var(--okbg);color:var(--ok);border-radius:12px;padding:14px 16px;margin:12px 0;display:flex;align-items:baseline;gap:10px}
+.total b{font-size:2.2rem;line-height:1}
+.total span{font-size:1rem}
+.muted{color:var(--muted);font-size:.85rem}
+ol{margin:8px 0 0;padding-left:0;list-style:none;counter-reset:n}
+li{counter-increment:n;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:6px;display:flex;gap:10px}
+li::before{content:counter(n);color:var(--muted);min-width:1.8em;text-align:right}
+li small{display:block;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<h1>Importações com sucesso</h1>
+<textarea id="in" placeholder="Cole aqui o texto do relatório (com erros e sucessos misturados)…"></textarea>
+<div class="row">
+  <button class="primary" id="copy">Copiar nomes</button>
+  <button id="clear">Limpar</button>
+</div>
+<div id="out"></div>
+</main>
+<script>
+function parse(text){
+  var lines=text.split(/\r?\n/), recs=[], cur=null, section=null;
+  function push(){ if(cur) recs.push(cur); cur=null; }
+  for(var i=0;i<lines.length;i++){
+    var l=lines[i].trim(); if(!l) continue;
+    if(/^importa[çc][ãa]o\s+com\s+sucesso/i.test(l)){push();section='ok';continue;}
+    if(/^importa[çc][ãa]o\s+com\s+erro/i.test(l)){push();section='err';continue;}
+    var m=l.match(/^(.*?)\s*\(([^()]*\.pdf)\)\s*$/i);
+    if(m){push();cur={titulo:m[1],arquivo:m[2],nome:'',status:null};continue;}
+    if(!cur) cur={titulo:'',arquivo:'',nome:'',status:null};
+    var n=l.match(/^nome\s*:\s*(.*)$/i);
+    if(n){ if(cur.nome){push();cur={titulo:'',arquivo:'',nome:'',status:null};} cur.nome=n[1].trim();continue;}
+    if(/importado\s+com\s+sucesso/i.test(l)){cur.status='ok';continue;}
+    if(/erro\s+na\s+importa/i.test(l)){cur.status='err';continue;}
+  }
+  push();
+  var ok=[],err=0;
+  recs.forEach(function(r){
+    if(!r.nome) return;
+    var st=r.status||section;
+    if(st==='ok') ok.push(r); else err++;
+  });
+  return {ok:ok,err:err};
+}
+function esc(s){return s.replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+var names=[];
+function render(){
+  var t=document.getElementById('in').value, out=document.getElementById('out');
+  if(!t.trim()){names=[];out.innerHTML='';return;}
+  var r=parse(t); names=r.ok.map(function(x){return x.nome;});
+  var h='<div class="total"><b>'+r.ok.length+'</b><span>importados com sucesso</span></div>';
+  h+='<div class="muted">'+r.err+' com erro (ocultos)</div>';
+  h+='<ol>'+r.ok.map(function(x){
+    var sub=[x.titulo].filter(Boolean).join('');
+    return '<li><div>'+esc(x.nome)+(sub?'<small>'+esc(sub)+'</small>':'')+'</div></li>';
+  }).join('')+'</ol>';
+  out.innerHTML=h;
+}
+document.getElementById('in').addEventListener('input',render);
+document.getElementById('clear').onclick=function(){document.getElementById('in').value='';render();};
+document.getElementById('copy').onclick=function(){
+  var b=this, txt=names.join('\n');
+  function done(){var o=b.textContent;b.textContent='Copiado!';setTimeout(function(){b.textContent=o;},1200);}
+  try{navigator.clipboard.writeText(txt).then(done,function(){fallback();});}catch(e){fallback();}
+  function fallback(){var ta=document.createElement('textarea');ta.value=txt;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');done();}catch(e){}document.body.removeChild(ta);}
+};
+</script>
+</body>
+</html>
